@@ -20,7 +20,7 @@ assert rig.switch.last == "ALL_OPEN", rig.switch.moves[-3:]
 measuring = rig.switch.moves[:-1]           # Close's own move is the last
 assert not any(hot for _, hot in measuring), "moved with the source on"
 assert rig.vna.closed and rig.switch.closed and rig.fridge.closed
-assert DB.name == "MM4250_Cooldown_05_vna.db" and DB.parent.name == "Cooldown_05"
+assert DB.name == "Project_8_Cooldown_05_vna.db" and DB.parent.name == "Cooldown_05"
 assert "QCoDeS" in str(DB) and "local_databases" not in str(DB)
 t2 = db.load_take(None, DB)
 assert t2["channels"] == [1, 2, 3, 4, 5, 6] and len(t2["corrected"]) == 6
@@ -39,7 +39,7 @@ def test_take_data_notebook(tmp_path):
     assert "CHECKS OK" in log and "NO LAB DATABASE HELPER" not in log
     assert "repeat 1 drift (S21)" in log and "Saved 6 corrected run(s)" in log
     assert "RF2 held" in log and "MXP 295 K" in log                       # hold / open cells
-    assert (qroot / "MM4250" / "Cooldown_05" / "db_backups").is_dir()
+    assert (qroot / "Project_8" / "Cooldown_05" / "db_backups").is_dir()
 
 
 def test_take_data_notebook_files_export_and_one_channel(tmp_path):
@@ -53,7 +53,7 @@ def test_take_data_notebook_files_export_and_one_channel(tmp_path):
             'print("CHECKS OK")')
     nb = run(lab / "take_data.ipynb", lab, preamble(lab), post=post, edits=edits)
     assert "CHECKS OK" in nb.metadata["runner_log"]
-    cd = qroot / "MM4250" / "Cooldown_05"
+    cd = qroot / "Project_8" / "Cooldown_05"
     takes = list((cd / "Sweeps" / "takes").iterdir())
     assert len(takes) == 1 and (takes[0] / "take.png").is_file()
     assert len(list(takes[0].glob("*.s2p"))) == 7 and len(list(takes[0].glob("*.s1p"))) == 1
@@ -85,6 +85,7 @@ print("CHECKS OK")
 CHECK_STUCK = '''
 assert rig.switch.last == "ALL_OPEN"
 assert stuck["temp_k"] is None and len(stuck["rows"]) == 17
+assert sorted(path) == [1, 2, 3, 4, 5, 6]                       # the path check cell ran
 assert thru["passed"] is True and rig.vna.port1_line == "RF6"
 assert len(PROMPTS) == 2 and "to line RF3" in PROMPTS[0] and "back to line RF6" in PROMPTS[1]
 print("CHECKS OK")
@@ -114,11 +115,13 @@ SAVE_TOUCHSTONE = True  # True: one .s2p per position + positions.csv in Sweeps/
     nb = run(lab / "stuck_check.ipynb", lab, pre, edits=edits)
     log = nb.metadata["runner_log"]
     assert "RF5 (load_1)" in log and "60K" in log
-    cd = qroot / "MM4250" / "Cooldown_05"
-    assert (cd / "MM4250_Cooldown_05_stuck.db").is_file()
-    assert not (cd / "MM4250_Cooldown_05_vna.db").exists()       # the stuck notebook never touches it
+    cd = qroot / "Project_8" / "Cooldown_05"
+    assert (cd / "Project_8_Cooldown_05_stuck.db").is_file()
+    assert not (cd / "Project_8_Cooldown_05_vna.db").exists()       # the stuck notebook never touches it
     folder = next((cd / "Sweeps" / "stuck_check").iterdir())
     assert len(list(folder.glob("*.s2p"))) == 17 and (folder / "positions.csv").is_file()
+    assert (folder / "path_check.csv").is_file() and (folder / "path_check.png").is_file()
+    assert "Path check" in log
     assert "STUCK OPEN?" not in log           # pass_db is null in CD05.json: numbers only
 
 
@@ -141,7 +144,7 @@ print("CHECKS OK")
              out=tmp_path / "analysis.executed.ipynb")
     log = nb.metadata["runner_log"]
     assert "CHECKS OK" in log
-    cd = qroot / "MM4250" / "Cooldown_05"
+    cd = qroot / "Project_8" / "Cooldown_05"
     take_folder = next((cd / "Sweeps" / "takes").iterdir())
     assert len(list((take_folder / "calibrated").glob("RF*_calibrated_*.s1p"))) == 6
     assert len(list((cd / "Sweeps" / "export").glob("*_run*.s?p"))) == 18   # 12 raw + 6 corrected
@@ -188,9 +191,9 @@ print("CHECKS OK")
     log = nb.metadata["runner_log"]
     assert "CHECKS OK" in log
     assert "no 'from connector' column: No 3K definitions" in log     # the runner has only fake 295K ones
-    cd = qroot / "MM4250" / "Cooldown_05"
-    assert (cd / "MM4250_Cooldown_05_hv_lines.db").is_file()
-    assert not (cd / "MM4250_Cooldown_05_stuck.db").exists()     # the stuck check's SAVE_DB is off
+    cd = qroot / "Project_8" / "Cooldown_05"
+    assert (cd / "Project_8_Cooldown_05_hv_lines.db").is_file()
+    assert not (cd / "Project_8_Cooldown_05_stuck.db").exists()     # the stuck check's SAVE_DB is off
     folders = sorted((cd / "Sweeps" / "hv_lines").iterdir())
     assert sorted(len(list(f.glob("*.s2p"))) for f in folders) == [17, 25]
     assert all((f / "positions.csv").is_file() for f in folders)

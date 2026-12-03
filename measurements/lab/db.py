@@ -645,3 +645,20 @@ def backup_db(db_path, keep=BACKUPS_KEPT):
         print(f"  [warning] database backup failed ({type(e).__name__}: {e}); "
               "the database itself is fine: run db.backup_db(DB) by hand")
         return None
+
+
+def write_path_csv(path, folder):
+    """path_check.csv beside a stuck check's files (ecal.path_check). Never overwrites."""
+    folder = Path(folder)
+    out = folder / "path_check.csv"
+    if out.exists():
+        print(f"  [warning] {out} exists; not overwritten")
+        return None
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(out, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["channel", "label", "median_abs_G_db", "one_way_ns", "verdict"])
+        for ch, v in sorted(path.items()):
+            w.writerow([ch, v["label"], v["mag_db"], v["one_way_ns"], v["verdict"]])
+    print(f"  wrote {out}")
+    return out

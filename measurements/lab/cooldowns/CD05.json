@@ -1,7 +1,7 @@
 {
   "cooldown": 5,
   "switch_serial": "SN0077",
-  "database_project": "MM4250",
+  "database_project": "Project_8",
   "ports": {
     "RF1": "flush short",
     "RF2": "thru: fridge line RF3",

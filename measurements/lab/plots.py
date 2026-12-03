@@ -262,3 +262,52 @@ def plot_hv_test(result, positions, save=None):
     fig.tight_layout()
     _save(fig, save)
     return fig
+
+
+def plot_path_check(path, serial="", temp_k=None, connector_ns=0.25, min_ns=0.20, save=None):
+    """
+    A path check (ecal.path_check). Left: how far out each channel reflects, one way from the
+    internal standards, with the RF connectors (~0.25 ns) and the "inside the switch" zone
+    (nearer than min_ns) marked; a channel that reaches a load shows "load". Right: |G| (dB)
+    per channel. Orange = NOT CLOSED.
+    """
+    chans = sorted(path)
+    y = np.arange(len(chans))[::-1]
+    bad = lambda ch: path[ch]["verdict"] == "INSIDE"
+    colour = lambda ch: "#f47230" if bad(ch) else "#257de0"
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 0.5 * len(chans) + 2), sharey=True,
+                                   gridspec_kw={"width_ratios": [3, 2]})
+    far = [path[ch]["one_way_ns"] for ch in chans if path[ch]["one_way_ns"] is not None]
+    xmax = max([connector_ns * 2.4] + [min(x, 0.8) * 1.15 for x in far])     # the switch, not the cables
+    ax1.axvspan(min(0, *far) if far else 0, min_ns, color="#f47230", alpha=0.08, lw=0)
+    ax1.text(min_ns / 2, y[-1] - 0.55, "inside\nthe switch", ha="center", va="bottom", fontsize=8,
+             color="#b0501c")
+    ax1.axvline(connector_ns, color="0.4", lw=1, ls="--")
+    ax1.text(connector_ns, y[0] + 0.6, " RF connectors", fontsize=8, color="0.3", va="center")
+    for yi, ch in zip(y, chans):
+        v = path[ch]
+        if v["one_way_ns"] is None:
+            ax1.text(connector_ns + 0.02, yi, "reaches a load", va="center", fontsize=9, color="0.35")
+            continue
+        x = min(v["one_way_ns"], xmax / 1.05)
+        ax1.plot([0, x], [yi, yi], color=colour(ch), lw=2)
+        ax1.plot(x, yi, "o", color=colour(ch), ms=8)
+        more = "" if x == v["one_way_ns"] else " (off scale)"
+        ax1.text(x, yi + 0.25, f"{v['one_way_ns']:.2f} ns{more}", fontsize=8,
+                 ha="right" if more else "center")
+    ax1.set_xlim(min(0, *far) - 0.02 if far else 0, xmax)
+    ax1.set_ylim(y[-1] - 0.7, y[0] + 1.1)
+    ax1.set_yticks(y, [path[ch]["label"] for ch in chans], fontsize=9)
+    ax1.set_xlabel("where it reflects: ns one way past the internal standards")
+    lo = min(-40, min(path[ch]["mag_db"] for ch in chans) - 2)
+    ax2.barh(y, [path[ch]["mag_db"] - lo for ch in chans], left=lo, color=[colour(ch) for ch in chans],
+             height=0.5)
+    ax2.set_xlabel("|G| at the internal standards (dB)")
+    ax2.set_xlim(lo, 3)
+    t = "" if temp_k is None else (f", {temp_k:.1f} K" if temp_k >= 1 else f", {temp_k * 1e3:.0f} mK")
+    fig.suptitle(f"Path check {serial}{t}: does each channel's path reach its connector?", fontsize=11)
+    for ax in (ax1, ax2):
+        ax.grid(axis="x", color="0.9")
+    fig.tight_layout()
+    _save(fig, save)
+    return fig

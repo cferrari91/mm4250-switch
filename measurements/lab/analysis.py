@@ -114,21 +114,16 @@ def load_folder(folder, pattern="*.s?p", verbose=True):
 
 def calibrate(freq, standards, raw, definitions, fmin=ecal.FMIN_HZ, start=None):
     """
-    The e-cal on bare arrays. standards: raw {"open", "short", "load"} readings; raw:
-    {channel: raw reading}, same trace and frequencies (S21 in the fridge, S11 on the
-    bench). definitions: "3K" / "295K" or a folder. Returns {"freq", "corrected": {ch: G},
-    "raw", "terms", "definitions", "definitions_dir"}, cropped to >= fmin.
+    Steps 3-5 of the e-cal on bare arrays. standards: the averaged raw {"open", "short",
+    "load"} (step 2); raw: {channel: raw reading}, same trace and frequencies (S21 in the
+    fridge, S11 on the bench). definitions: "3K" / "295K" or a folder. Returns {"freq",
+    "corrected": {ch: G}, "raw", "terms", "definitions", "definitions_dir"}, cropped to >= fmin.
     """
     freq = np.asarray(freq, float)
-    label, folder = ecal.definitions_folder(definitions, start)
     keep = freq >= fmin
-    corrected, raws, terms_out = {}, {}, {}
-    for ch, gm in sorted(raw.items()):
-        terms = ecal.solve_error_terms(standards, ecal.load_definitions(folder, ch, freq))
-        corrected[ch] = ecal.apply_correction(terms, gm)[keep]
-        raws[ch] = np.asarray(gm)[keep]
-        terms_out[ch] = {k: v[keep] for k, v in terms.items()}
-    return {"freq": freq[keep], "corrected": corrected, "raw": raws, "terms": terms_out,
+    defs, label, folder = ecal.load_definitions(definitions, sorted(raw), freq, start)   # step 3
+    corrected, raws, terms = ecal.correct_channels(standards, raw, defs, keep)           # steps 4-5
+    return {"freq": freq[keep], "corrected": corrected, "raw": raws, "terms": terms,
             "definitions": label, "definitions_dir": str(folder)}
 
 
@@ -155,6 +150,7 @@ def calibrate_files(files, definitions, sparam="S21", channels=None, standards="
                              "pass sparam='S11' for 1-port files")
         if len(f["freq"]) != len(freq) or not np.allclose(f["freq"], freq, rtol=1e-12, atol=0.5):
             raise ValueError(f"{f['name']} is on a different frequency axis from {raw_files[0]['name']}")
+    # step 2: average the standards (or take the first / last file of each)
     std, missing = {}, []
     for name, state in ecal.STANDARD_STATES.items():
         group = [f["data"][sparam] for f in raw_files if f["position"] == state]
@@ -184,7 +180,7 @@ def calibrate_files(files, definitions, sparam="S21", channels=None, standards="
     if verbose:
         for ch, group in sorted(chans.items()):
             print(f"  RF{ch:<3} = mean of {len(group)}: {', '.join(f['name'] for f in group)}")
-    cal = calibrate(freq, std, raw, definitions, fmin=fmin, start=start)
+    cal = calibrate(freq, std, raw, definitions, fmin=fmin, start=start)    # steps 3-5
     cal.update(sparam=sparam, source=str(Path(raw_files[0]["path"]).parent),
                files={ch: [str(f["path"]) for f in g] for ch, g in chans.items()})
     if verbose:

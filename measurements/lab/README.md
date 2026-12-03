@@ -9,7 +9,7 @@ Two notebooks, one file per cooldown that describes the setup, a few small modul
 | `take_data.ipynb` | Take data: raw + corrected (e-cal) into the lab database. Plot, recall, export. |
 | `vna.py` | The sequences: take, stuck check, thru check (each position measured with `scripts/switch_vna.py`). |
 | `db.py` | The cooldown file, which database, takes in and out of the database, backups. |
-| `ecal.py` | The e-cal: NIST definitions, error terms, correcting a take, drift; reading Touchstone files. |
+| `ecal.py` | The e-cal as functions, in the same steps and names as the framework copy's `ecal_steps.ipynb`: `read_touchstone` (1), `average_standards` (2), `pick_definitions` / `load_definitions` (3), `solve_error_terms` (4), `apply_correction` (5), `correct_channels` (4-5 per channel), `correct_take` (2-5 for a take), `drift` (8a); `hv_positions` for the gate test. |
 | `plots.py` | Plots of a take, a check, or any runs. |
 | `analysis.ipynb` | No instruments: calibrate raw data (a take in the database, or raw Touchstone files with the switch's own standards among them), plot from the database or files (|S| beside a Smith chart), resonance quick look, temperatures, drift and repeatability, export. |
 | `analysis.py` | What analysis.ipynb uses: calibrating raw files, traces to plot, the resonance quick look. |
@@ -24,7 +24,7 @@ Copy `cooldowns/example.json` to `cooldowns/CD<NN>.json` and edit it. JSON has n
 |---|---|
 | `cooldown` | The fridge's cooldown number (a whole number). Picks the database folder. |
 | `switch_serial` | The switch in the fridge, e.g. `"SN0077"`. |
-| `database_project` | The lab database project, e.g. `"MM4250"`: data goes to `E:\QCoDeS\<project>\Cooldown_<NN>\`. |
+| `database_project` | The lab database project, e.g. `"Project_8"`: data goes to `E:\QCoDeS\<project>\Cooldown_<NN>\`. |
 | `ports` | Switch port -> what's on it, `"RF1"` to `"RF6"`. Leave out a port with nothing on it. These descriptions go on every run. |
 | `thru_channel` | The switch channel the fridge's thru line is wired to (a number, e.g. `2`), or `null` for none. Must be one of `ports`. |
 | `lines` | Fridge lines: `input` (VNA port 1 normally), `return` (VNA port 2), `thru` (needed if `thru_channel` is set), `notes` (anything: LNA, attenuators). |
@@ -42,6 +42,7 @@ Then set `COOLDOWN_FILE` at the top of each notebook's Setup cell.
 On the way down (30-80 K, where trapped nitrogen can freeze a switch closed) and first thing at any temperature where you'll take data. VNA port 1 on the input line, port 2 on the return line, LNA on.
 
 - **Stuck check**: ALL_OPEN, internal short, ALL_OPEN, internal load, ALL_OPEN, then every port in the file with ALL_OPEN after each. Each row gets a *contrast* in dB (how far it stands from what it should differ from). Every row well above 0 dB = fine. A closed position near 0 dB didn't close; an ALL_OPEN near 0 dB didn't open after the position before it. The first bad row is the one that counts. **If anything is stuck, stop.**
+- **Path check** (the cell after the stuck check, same data, nothing moves; added 2026-12-03): does each channel's *whole* path reach its connector? The contrast can't tell: one gate closing is enough to pass it (SN0077's RF4 passed on 11/11 and 11/24 while its path stopped ~0.12 ns before the connector, inside the switch). `ecal.path_check` calibrates to the internal standards (the check's own ALL_OPENs, short and load as perfect standards: no NIST, works at any temperature, warm-up included), then per channel: |G| below `PATH_MATCHED_DB` (-15 dB) = reaches a load; else the reflection's delay one way from the internal standards (`ecal.group_delay_ns`, robust to a resonance), with the RF connectors at ~0.25 ns: at or past `PATH_MIN_NS` (0.20 ns) = OK, nearer = **NOT CLOSED** (path stops inside the switch). Real data: RF1 0.28, RF6 0.27, RF2 1.5, RF4 0.13 ns (11/11 and 11/24). Plot `plots.plot_path_check`; with `SAVE_TOUCHSTONE`, `path_check.csv` + `.png` beside the files.
 - **Thru check**: asks you to move VNA port 1's cable to the thru line, closes and opens `thru_channel` twice, compares with `thru_pass_db`, then asks you to move the cable back.
 - Saving is off by default. `SAVE_DB = True`: every position into `<project>_Cooldown_<NN>_stuck.db`. `SAVE_TOUCHSTONE = True`: one `.s2p` per position plus `positions.csv` in `Sweeps/stuck_check/` (or `Sweeps/thru_check/`) beside that database.
 

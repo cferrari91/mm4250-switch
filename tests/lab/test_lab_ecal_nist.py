@@ -62,21 +62,21 @@ def test_nist_end_user_ideals_match_the_tier2_3k_files():
             assert a == b
 
 
-def test_nist_definitions_for():
-    assert ecal.nist_definitions_for(295.3) == "295K"
-    assert ecal.nist_definitions_for("10mK") == "3K"
-    assert ecal.nist_definitions_for(None) is None
-    assert ecal.nist_definitions_for(60.0) is None            # in between: a warning, nothing picked
+def test_pick_definitions():
+    assert ecal.pick_definitions(295.3) == "295K"
+    assert ecal.pick_definitions("10mK") == "3K"
+    assert ecal.pick_definitions(None) is None
+    assert ecal.pick_definitions(60.0) is None            # in between: a warning, nothing picked
     with pytest.raises(ValueError):
-        ecal.nist_definitions_for("warm")
+        ecal.pick_definitions("warm")
 
 
-def test_find_definitions_on_this_laptop():
+def test_load_definitions_finds_nist_on_this_laptop():
     if not (LAB.parents[2] / "nist_MM4250_calibration_data_2025").is_dir():
         pytest.skip("NIST data not beside this repo")
     nist = LAB.parents[2] / "nist_MM4250_calibration_data_2025" / "tier2_scikitrf_caldata"
     for which, tier2 in (("295K", "tier2_295k1"), ("3K", "tier2_3k1")):
-        found = ecal.find_definitions(which)
+        found = ecal.load_definitions(which, [], [])[2]       # (defs, label, folder)
         # lab/ideals_<T>/ (the copy that goes to the DAQ) wins over NIST's folder above;
         # either way the files must be NIST's own, byte for byte.
         assert found.name in (f"ideals_{which}", tier2)
@@ -84,11 +84,11 @@ def test_find_definitions_on_this_laptop():
         assert sorted(p.name for p in found.glob("*.s1p")) == names and len(names) == 18
         assert all((found / n).read_bytes() == (nist / tier2 / n).read_bytes() for n in names)
     with pytest.raises(ValueError):
-        ecal.find_definitions("77K")
+        ecal.load_definitions("77K", [], [])
 
 
-def test_find_definitions_prefers_a_copy_beside_the_code(tmp_path):
+def test_load_definitions_prefers_a_copy_beside_the_code(tmp_path):
     folder = tmp_path / "ideals_295K"
     folder.mkdir()
     (folder / "port1_open_tier2.s1p").write_text("# HZ S RI R 50\n1 1 0\n")
-    assert ecal.find_definitions("295K", start=tmp_path / "lab") == folder
+    assert ecal.load_definitions("295K", [], [], start=tmp_path / "lab")[2] == folder

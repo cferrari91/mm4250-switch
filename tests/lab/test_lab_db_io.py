@@ -45,16 +45,16 @@ def test_lab_helper_is_used_when_present(cfg, tmp_path, capsys):
     helper = _fake_helper(tmp_path / "QCoDeS")
     vna_db = db.open_database(cfg, "vna", helper=helper)
     stuck_db = db.open_database(cfg, "stuck", helper=helper)
-    assert vna_db == (tmp_path / "QCoDeS/MM4250/Cooldown_05/MM4250_Cooldown_05_vna.db").resolve()
-    assert stuck_db.name == "MM4250_Cooldown_05_stuck.db" and stuck_db.parent == vna_db.parent
-    assert helper.calls == [("MM4250", 5, "vna"), ("MM4250", 5, "stuck")]
+    assert vna_db == (tmp_path / "QCoDeS/Project_8/Cooldown_05/Project_8_Cooldown_05_vna.db").resolve()
+    assert stuck_db.name == "Project_8_Cooldown_05_stuck.db" and stuck_db.parent == vna_db.parent
+    assert helper.calls == [("Project_8", 5, "vna"), ("Project_8", 5, "stuck")]
     assert "NO LAB DATABASE HELPER" not in capsys.readouterr().out
 
 
 def test_create_false_only_works_out_the_path(cfg, tmp_path):
     helper = _fake_helper(tmp_path / "QCoDeS")
     p = db.open_database(cfg, "stuck", create=False, helper=helper)
-    assert p.name == "MM4250_Cooldown_05_stuck.db" and not p.exists() and helper.calls == []
+    assert p.name == "Project_8_Cooldown_05_stuck.db" and not p.exists() and helper.calls == []
     local = db.open_database(cfg, "stuck", create=False, helper=None, local_dir=tmp_path / "loc")
     assert not local.exists()
 
@@ -120,7 +120,7 @@ def test_with_the_real_helper(cfg, tmp_path):
     helper = types.SimpleNamespace(setup_database=functools.partial(mod.setup_database, root=root),
                                    database_path=functools.partial(mod.database_path, root=root))
     p = db.open_database(cfg, "vna", helper=helper)
-    assert p == (root / "MM4250" / "Cooldown_05" / "MM4250_Cooldown_05_vna.db").resolve()
+    assert p == (root / "Project_8" / "Cooldown_05" / "Project_8_Cooldown_05_vna.db").resolve()
     assert db.open_database(cfg, "stuck", create=False, helper=helper).parent == p.parent
 
 
