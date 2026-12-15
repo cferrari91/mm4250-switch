@@ -6,10 +6,10 @@ import urllib.error
 
 import pytest
 
-from conftest import LAB, ecal, vna
+from conftest import CODE, LAB, ecal, vna
 from fakes import make_gate_rig
 
-spec = importlib.util.spec_from_file_location("lab_teams", LAB / "teams.py")
+spec = importlib.util.spec_from_file_location("lab_teams", CODE / "teams.py")
 teams = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(teams)
 

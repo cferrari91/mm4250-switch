@@ -1,8 +1,8 @@
 """
-Fake instruments for the measurements/lab code: no hardware anywhere.
+Fake instruments for the lab code (framework Users/Charlie_Ferrari/code/): no hardware anywhere.
 
 FakeVNA and FakeSwitch stand in for KeysightP5004B and the lab driver's
-MM4250 at the level measurements/lab/vna.py talks to them (parameters,
+MM4250 at the level the lab code (code/vna.py) talks to them (parameters,
 traces, SDATA reads), so the real select / measure_2port / take code runs.
 What the VNA reads comes from a `chain` with measure_2port(channel=,
 state=): by default the made-up fridge in tests/test_ecal.py (per-port
@@ -105,6 +105,12 @@ class FakeVNA:
         self.port2_supported = True
         self.closed = False
         self.visa_handle = types.SimpleNamespace(query_binary_values=self._sdata)
+
+    def averages_on(self):                      # like the lab driver (N52xx.averages_on)
+        self.averages_enabled(True)
+
+    def averages_off(self):
+        self.averages_enabled(False)
 
     @property
     def traces(self):
@@ -254,7 +260,7 @@ def make_rig(start=510e6, stop=610e6, points=201, kelvin=295.0, thru=("RF3", 2),
 
 
 # ---------------------------------------------------------------------------
-# A switch with gates, for the gate test (vna.hv_test)
+# A switch with gates, for the gate test (gate_lines.hv_test)
 # ---------------------------------------------------------------------------
 #
 # The switch tables (STATE_HV_PINS / STATE_WIRE_BYTES) are the lab driver's own, loaded from
@@ -337,7 +343,7 @@ class GateSwitch(FakeSwitch):
         return (n in self.lines and n not in self.dead) or n in self.frozen
 
 
-GateSwitch.__module__ = DRV.__name__              # so vna._driver_tables finds the tables
+GateSwitch.__module__ = DRV.__name__              # so gate_lines._driver_tables finds the tables
 
 
 class GateChain:

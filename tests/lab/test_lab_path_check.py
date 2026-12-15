@@ -14,7 +14,7 @@ import pytest
 from conftest import LAB, db, ecal, plots, vna
 from fakes import TAU, make_gate_rig
 
-REAL_1111 = LAB.parent / "Sweeps" / "stuck_check" / "20261111_214725_SN0077_92mK"
+REAL_1111 = Path(__file__).resolve().parents[2] / "measurements" / "Sweeps" / "stuck_check" / "20261111_214725_SN0077_92mK"   # mm4250-switch/measurements/Sweeps (laptop only)
 
 
 @pytest.fixture

@@ -1,5 +1,6 @@
 """
-take_data.ipynb and stuck_check.ipynb, executed top to bottom in a real
+take_data.ipynb, stuck_check.ipynb, analysis.ipynb and tools/gate_lines.ipynb, executed
+top to bottom in a real
 kernel against the fakes, in a DAQ-like folder (see notebook_runner.py for
 exactly how). The notebooks themselves aren't changed; `edits` flip options
 in the temporary copy the way a person would.
@@ -12,6 +13,7 @@ import pytest
 pytest.importorskip("jupyter_client")
 pytest.importorskip("ipykernel")
 
+from conftest import SWEEP  # noqa: E402
 from notebook_runner import NOTEBOOK_POINTS, make_daq_layout, preamble, run  # noqa: E402
 
 CHECK_TAKE = '''
@@ -166,12 +168,12 @@ def test_take_data_notebook_2port_mode(tmp_path):
     assert "CHECKS OK" in nb.metadata["runner_log"]
 
 
-def test_stuck_check_notebook_gate_test(tmp_path):
+def test_gate_lines_notebook_gate_test(tmp_path):
     """RUN_GATE_TEST = True on a switch with gates (fakes.make_gate_rig), RF4's HV16 dead:
     saved to its own database + Sweeps/hv_lines/, the full RF4 lands where HV16 is."""
     lab, qroot, _ = make_daq_layout(tmp_path)
     cfg = json.loads((lab / "cooldowns" / "CD05.json").read_text())
-    s = cfg["sweep"]
+    s = SWEEP
     pre = preamble(lab, fridge="0.058", noise=1e-4) + f'''
 _g = fakes.make_gate_rig({s["start_hz"]!r}, {s["stop_hz"]!r}, {NOTEBOOK_POINTS!r},
                          thru=({cfg["lines"]["thru"]!r}, {cfg["thru_channel"]!r}), noise=1e-4)
@@ -186,10 +188,10 @@ d = {v["label"]: v["delay_in_ns"] for v in hv_pos.values()}
 assert abs(d["RF4 (HV2+HV8+HV10+HV16)"] - fakes.TAU["HV16"]) < 0.01
 m = {v["label"]: v["delay_in_ns"] for v in mine_pos.values()}
 assert abs(m["RF4: HV2+HV8+HV10"] - fakes.TAU["HV16"]) < 0.01 and len(mine["rows"]) == 17
-assert len(PROMPTS) == 4 and "Press Enter to start" in PROMPTS[2] and "Press Enter to start" in PROMPTS[3]
+assert len(PROMPTS) == 2 and "Press Enter to start" in PROMPTS[0] and "Press Enter to start" in PROMPTS[1]
 print("CHECKS OK")
 '''
-    nb = run(lab / "stuck_check.ipynb", lab, pre, post=post, edits=edits)
+    nb = run(lab / "tools" / "gate_lines.ipynb", lab / "tools", pre, post=post, edits=edits)
     log = nb.metadata["runner_log"]
     assert "CHECKS OK" in log
     assert "no 'from connector' column: No 3K definitions" in log     # the runner has only fake 295K ones
@@ -202,12 +204,13 @@ print("CHECKS OK")
 
 
 
-def test_stuck_check_notebook_hold_lines(tmp_path):
-    """RUN_HOLD = True on a switch with gates: HV10, then HV16, each held through its prompt,
+def test_gate_lines_notebook_hold_lines(tmp_path):
+    """RUN_HOLD = True on a switch with gates: HV8, HV10, then HV16 (the notebook's HOLD_LINES),
+    each held through its prompt,
     every line off between and after, nothing else run (the gate cells stay off)."""
     lab, _, _ = make_daq_layout(tmp_path)
     cfg = json.loads((lab / "cooldowns" / "CD05.json").read_text())
-    s = cfg["sweep"]
+    s = SWEEP
     pre = preamble(lab, fridge="0.058", noise=1e-4) + f'''
 _g = fakes.make_gate_rig({s["start_hz"]!r}, {s["stop_hz"]!r}, {NOTEBOOK_POINTS!r},
                          thru=({cfg["lines"]["thru"]!r}, {cfg["thru_channel"]!r}), noise=1e-4)
@@ -215,15 +218,15 @@ rig.vna, rig.switch, rig.chain = _g.vna, _g.switch, _g.chain
 '''
     edits = [("RUN_HOLD = False", "RUN_HOLD = True")]
     post = '''
-assert held == [(10,), (16,)]
-assert [w for w, _ in rig.switch.raw_moves] == [vna.hv_wire_bytes(x) for x in ([10], [], [16], [])]
+assert held == [(8,), (10,), (16,)]
+assert [w for w, _ in rig.switch.raw_moves] == [gate_lines.hv_wire_bytes(x) for x in ([8], [], [10], [], [16], [])]
 assert not any(h for _, h in rig.switch.raw_moves)
 assert rig.switch.last == "ALL_OPEN" and rig.switch.lines == frozenset()
 hold_prompts = [p for p in PROMPTS if "HV10" in p or "HV16" in p]
 assert len(hold_prompts) == 4 and "Enter turns on HV10" in hold_prompts[0]
 print("CHECKS OK")
 '''
-    nb = run(lab / "stuck_check.ipynb", lab, pre, post=post, edits=edits)
+    nb = run(lab / "tools" / "gate_lines.ipynb", lab / "tools", pre, post=post, edits=edits)
     log = nb.metadata["runner_log"]
     assert "CHECKS OK" in log and "HV16 = Micro-D pin 19 (RF4)" in log
 

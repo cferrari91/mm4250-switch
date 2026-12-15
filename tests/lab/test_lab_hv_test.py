@@ -1,4 +1,4 @@
-"""The gate (HV line) test, vna.hv_test, on fakes.make_gate_rig (a switch with gates)."""
+"""The gate (HV line) test, gate_lines.hv_test, on fakes.make_gate_rig (a switch with gates)."""
 
 import csv
 import sqlite3
@@ -7,7 +7,7 @@ import types
 import numpy as np
 import pytest
 
-from conftest import db, ecal, plots, vna
+from conftest import db, ecal, gate_lines, plots, vna
 from fakes import DRV, PINS, TAU, WIRE, _Device, make_gate_rig
 
 
@@ -18,7 +18,7 @@ def gate_rig(cfg):
 
 
 def _run(cfg, rig, save=None, channels=(4,), reply="", combos=None):
-    return vna.hv_test(cfg, rig.vna, rig.switch, rig.fridge, channels=channels, save=save,
+    return gate_lines.hv_test(cfg, rig.vna, rig.switch, rig.fridge, channels=channels, save=save,
                        ask=lambda prompt: reply, combos=combos)
 
 
@@ -30,18 +30,18 @@ def _row(result, label):
 
 def test_bytes_rebuild_every_menlo_state_and_rf4_combos():
     for state, lines in PINS.items():
-        assert vna.hv_wire_bytes(lines) == WIRE[state], state
-    assert vna.hv_wire_bytes(["HV2", "HV8"]) == (0x00, 0x00, 0x82) * 2
-    assert vna.hv_wire_bytes([2, 8, 10]) == (0x00, 0x02, 0x82) * 2
-    assert vna.hv_wire_bytes([2, 8, 16]) == (0x00, 0x80, 0x82) * 2
-    assert vna.hv_wire_bytes([]) == WIRE["ALL_OPEN"]
+        assert gate_lines.hv_wire_bytes(lines) == WIRE[state], state
+    assert gate_lines.hv_wire_bytes(["HV2", "HV8"]) == (0x00, 0x00, 0x82) * 2
+    assert gate_lines.hv_wire_bytes([2, 8, 10]) == (0x00, 0x02, 0x82) * 2
+    assert gate_lines.hv_wire_bytes([2, 8, 16]) == (0x00, 0x80, 0x82) * 2
+    assert gate_lines.hv_wire_bytes([]) == WIRE["ALL_OPEN"]
     for bad in (0, 23, "HV0", "HV23", "X5"):
         with pytest.raises(ValueError):
-            vna.hv_wire_bytes([bad])
+            gate_lines.hv_wire_bytes([bad])
 
 
 def test_plan_for_rf4():
-    combos, shared, own = vna.hv_plan(4, PINS)
+    combos, shared, own = gate_lines.hv_plan(4, PINS)
     assert shared == [2, 8] and own == [10, 16]
     assert combos == [(2,), (8,), (10,), (16,), (2, 8), (2, 8, 10), (2, 8, 16)]
 
@@ -79,7 +79,7 @@ def test_sequence_saving_and_no_hot_switching(cfg, gate_rig, tmp_path):
 def test_healthy_gates_land_where_the_tree_says(cfg, gate_rig, capsys):
     r = _run(cfg, gate_rig)
     vna.print_check(r)
-    pos = {v["label"]: v for v in ecal.hv_positions(r, definitions=None, verbose=True).values()}
+    pos = {v["label"]: v for v in gate_lines.hv_positions(r, definitions=None, verbose=True).values()}
     assert "from internal stds" in capsys.readouterr().out
     d = lambda lab: pos[lab]["delay_in_ns"]
     for lab in ("RF4: HV2", "RF4: HV8", "RF4: HV10", "RF4: HV16"):
@@ -98,7 +98,7 @@ def test_healthy_gates_land_where_the_tree_says(cfg, gate_rig, capsys):
 def test_a_dead_own_gate_shows_where_rf4_stops(cfg, gate_rig, dead, full_at):
     gate_rig.switch.dead = {dead}
     r = _run(cfg, gate_rig)
-    pos = {v["label"]: v["delay_in_ns"] for v in ecal.hv_positions(r, verbose=False).values()}
+    pos = {v["label"]: v["delay_in_ns"] for v in gate_lines.hv_positions(r, verbose=False).values()}
     assert pos["RF4 (HV2+HV8+HV10+HV16)"] == pytest.approx(TAU[full_at], abs=0.01)
     if dead == 10:   # adding HV10 changes nothing
         assert pos["RF4: HV2+HV8+HV10"] == pytest.approx(pos["RF4: HV2+HV8"], abs=0.01)
@@ -125,7 +125,7 @@ def test_answer_n_moves_nothing(cfg, gate_rig):
 def test_refuses_without_the_driver_tables(cfg, rig):
     rig.switch._device = _Device(rig.switch)               # plain FakeSwitch: no tables in its module
     with pytest.raises(RuntimeError, match="STATE_HV_PINS"):
-        vna.hv_test(cfg, rig.vna, rig.switch, rig.fridge, ask=lambda p: "")
+        gate_lines.hv_test(cfg, rig.vna, rig.switch, rig.fridge, ask=lambda p: "")
     assert rig.switch.moves == []
 
 
@@ -156,7 +156,7 @@ def test_dies_halfway_still_ends_open(cfg, gate_rig):
 def test_plots(cfg, gate_rig):
     r = _run(cfg, gate_rig)
     plots.plot_check(r, "SN_TEST")
-    plots.plot_hv_test(r, ecal.hv_positions(r, verbose=False))
+    gate_lines.plot_hv_test(r, gate_lines.hv_positions(r, verbose=False))
 
 
 # --- your own lines (the "Your own HV lines" cell) -------------------------------
@@ -169,8 +169,8 @@ def test_custom_lines_measure_exactly_those(cfg, gate_rig, capsys):
                               "RF4 (HV2+HV8+HV10+HV16)"]
     assert len(r["rows"]) == 5 + 2 * 4 + 4
     assert {x["hv_role"] for x in r["rows"] if x["hv_role"]} == {"custom", "full"}
-    assert [w for w, _ in gate_rig.switch.raw_moves] == [vna.hv_wire_bytes(c) for c in mine]
-    pos = {v["label"]: v["delay_in_ns"] for v in ecal.hv_positions(r, verbose=True).values()}
+    assert [w for w, _ in gate_rig.switch.raw_moves] == [gate_lines.hv_wire_bytes(c) for c in mine]
+    pos = {v["label"]: v["delay_in_ns"] for v in gate_lines.hv_positions(r, verbose=True).values()}
     out = capsys.readouterr().out
     assert "round trip" in out and "one way" in out
     assert pos["RF4: HV2+HV8+HV10"] == pytest.approx(TAU["HV16"], abs=0.01)
@@ -178,7 +178,7 @@ def test_custom_lines_measure_exactly_those(cfg, gate_rig, capsys):
 
 
 def test_custom_lines_without_the_full_channel(cfg, gate_rig):
-    r = vna.hv_test(cfg, gate_rig.vna, gate_rig.switch, gate_rig.fridge, channels=[4],
+    r = gate_lines.hv_test(cfg, gate_rig.vna, gate_rig.switch, gate_rig.fridge, channels=[4],
                     combos=[["HV2", "HV8"]], full=False, ask=lambda p: "")
     assert [x["label"] for x in r["rows"]][5:7] == ["RF4: HV2+HV8", "ALL_OPEN"]
     assert len(r["rows"]) == 5 + 2 + 4 and 4 not in [x["position"] for x in r["rows"]]
@@ -193,13 +193,13 @@ def test_custom_lines_without_the_full_channel(cfg, gate_rig):
 ])
 def test_custom_lines_refused_before_anything_moves(cfg, gate_rig, combos, channels, match):
     with pytest.raises(ValueError, match=match):
-        vna.hv_test(cfg, gate_rig.vna, gate_rig.switch, gate_rig.fridge, channels=channels,
+        gate_lines.hv_test(cfg, gate_rig.vna, gate_rig.switch, gate_rig.fridge, channels=channels,
                     combos=combos, ask=lambda p: "")
     assert gate_rig.switch.moves == [] and gate_rig.switch.raw_moves == []
 
 
 # ---------------------------------------------------------------------------
-# Holding lines for a DMM (vna.hold_hv_lines) and the HV# -> Micro-D pin map
+# Holding lines for a DMM (gate_lines.hold_hv_lines) and the HV# -> Micro-D pin map
 
 # Menlo pinout sheet, Table 5: each state's Micro-D pins (typed from the PDF, separately from
 # the driver's HV# column, so this checks ud_pin against Menlo's own uD column).
@@ -210,8 +210,8 @@ MENLO_TABLE5_UD = {"RFC_RF1": (3, 17, 22, 24), "RFC_RF2": (3, 7, 16, 22), "RFC_R
 
 def test_ud_pin_matches_menlo_table5():
     for state, ud in MENLO_TABLE5_UD.items():
-        assert tuple(sorted(vna.ud_pin(n) for n in PINS[state])) == ud, state
-    assert [vna.ud_pin(x) for x in ("HV10", "HV16", 1, 12, 13, 22)] == [10, 19, 1, 12, 16, 25]
+        assert tuple(sorted(gate_lines.ud_pin(n) for n in PINS[state])) == ud, state
+    assert [gate_lines.ud_pin(x) for x in ("HV10", "HV16", 1, 12, 13, 22)] == [10, 19, 1, 12, 16, 25]
 
 
 def test_hold_lines_one_set_at_a_time(gate_rig, capsys):
@@ -221,7 +221,7 @@ def test_hold_lines_one_set_at_a_time(gate_rig, capsys):
     def ask(prompt):
         seen.append((prompt, sw.lines))
         return ""
-    done = vna.hold_hv_lines(sw, [["HV10"], [16], ["hv2", "HV8", "HV10"]], vna=v, ask=ask)
+    done = gate_lines.hold_hv_lines(sw, [["HV10"], [16], ["hv2", "HV8", "HV10"]], vna=v, ask=ask)
     assert done == [(10,), (16,), (2, 8, 10)]
     # before each set every line is 0 V; while it's held exactly that set is on
     assert [set(l) for _, l in seen] == [set(), {10}, set(), {16}, set(), {2, 8, 10}]
@@ -236,16 +236,16 @@ def test_hold_lines_one_set_at_a_time(gate_rig, capsys):
 def test_hold_lines_without_a_vna(gate_rig):
     sw = gate_rig.switch
     sw.vna = None
-    assert vna.hold_hv_lines(sw, [["HV10"]], ask=lambda p: "") == [(10,)]
+    assert gate_lines.hold_hv_lines(sw, [["HV10"]], ask=lambda p: "") == [(10,)]
     assert sw.last == "ALL_OPEN" and sw.lines == frozenset()
 
 
 def test_hold_lines_stops(gate_rig):
     sw = gate_rig.switch
-    assert vna.hold_hv_lines(sw, [["HV10"], ["HV16"]], vna=gate_rig.vna, ask=lambda p: "q") == []
+    assert gate_lines.hold_hv_lines(sw, [["HV10"], ["HV16"]], vna=gate_rig.vna, ask=lambda p: "q") == []
     assert sw.raw_moves == [] and sw.lines == frozenset()
     replies = iter(["", "q"])                     # turn HV10 on, then q at "turns it off"
-    assert vna.hold_hv_lines(sw, [["HV10"], ["HV16"]], vna=gate_rig.vna,
+    assert gate_lines.hold_hv_lines(sw, [["HV10"], ["HV16"]], vna=gate_rig.vna,
                              ask=lambda p: next(replies)) == [(10,)]
     assert sw.last == "ALL_OPEN" and sw.lines == frozenset()
 
@@ -259,7 +259,7 @@ def test_hold_lines_interrupt_ends_open(gate_rig):
             raise KeyboardInterrupt
         return ""
     with pytest.raises(KeyboardInterrupt):
-        vna.hold_hv_lines(sw, [["HV10"], ["HV16"]], vna=gate_rig.vna, ask=ask)
+        gate_lines.hold_hv_lines(sw, [["HV10"], ["HV16"]], vna=gate_rig.vna, ask=ask)
     assert sw.lines == frozenset() and sw.last == "ALL_OPEN"
 
 
@@ -272,5 +272,5 @@ def test_hold_lines_interrupt_ends_open(gate_rig):
 ])
 def test_hold_lines_refused_before_anything_moves(gate_rig, steps, match):
     with pytest.raises(ValueError, match=match):
-        vna.hold_hv_lines(gate_rig.switch, steps, vna=gate_rig.vna, ask=lambda p: "")
+        gate_lines.hold_hv_lines(gate_rig.switch, steps, vna=gate_rig.vna, ask=lambda p: "")
     assert gate_rig.switch.moves == [] and gate_rig.switch.raw_moves == []

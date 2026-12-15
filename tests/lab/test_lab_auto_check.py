@@ -4,9 +4,9 @@ import importlib.util
 
 import pytest
 
-from conftest import LAB
+from conftest import CODE, LAB
 
-spec = importlib.util.spec_from_file_location("lab_auto_check", LAB / "auto_check.py")
+spec = importlib.util.spec_from_file_location("lab_auto_check", CODE / "auto_check.py")
 auto_check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(auto_check)
 

@@ -77,9 +77,9 @@ def test_load_definitions_finds_nist_on_this_laptop():
     nist = LAB.parents[2] / "nist_MM4250_calibration_data_2025" / "tier2_scikitrf_caldata"
     for which, tier2 in (("295K", "tier2_295k1"), ("3K", "tier2_3k1")):
         found = ecal.load_definitions(which, [], [])[2]       # (defs, label, folder)
-        # lab/ideals_<T>/ (the copy that goes to the DAQ) wins over NIST's folder above;
-        # either way the files must be NIST's own, byte for byte.
-        assert found.name in (f"ideals_{which}", tier2)
+        # Users/Charlie_Ferrari/nist_definitions/<T>/ (the copy the DAQ uses) wins over NIST's
+        # folder above; either way the files must be NIST's own, byte for byte.
+        assert found.name in (which, tier2) and (found.name == tier2 or found.parent.name == "nist_definitions")
         names = sorted(p.name for p in (nist / tier2).glob("*.s1p"))
         assert sorted(p.name for p in found.glob("*.s1p")) == names and len(names) == 18
         assert all((found / n).read_bytes() == (nist / tier2 / n).read_bytes() for n in names)
@@ -88,7 +88,7 @@ def test_load_definitions_finds_nist_on_this_laptop():
 
 
 def test_load_definitions_prefers_a_copy_beside_the_code(tmp_path):
-    folder = tmp_path / "ideals_295K"
-    folder.mkdir()
+    folder = tmp_path / "nist_definitions" / "295K"
+    folder.mkdir(parents=True)
     (folder / "port1_open_tier2.s1p").write_text("# HZ S RI R 50\n1 1 0\n")
     assert ecal.load_definitions("295K", [], [], start=tmp_path / "lab")[2] == folder

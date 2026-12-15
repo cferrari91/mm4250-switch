@@ -7,7 +7,7 @@ same take), traces, the resonance quick look, temperatures, and the plots.
 import numpy as np
 import pytest
 
-from conftest import LAB, db, ecal, plots, vna
+from conftest import CODE, LAB, db, ecal, plots, vna
 
 import importlib.util
 import sys
@@ -18,7 +18,7 @@ import sys
 _saved = {n: sys.modules.get(n) for n in ("db", "ecal")}
 sys.modules.update(db=db, ecal=ecal)
 try:
-    _spec = importlib.util.spec_from_file_location("lab_analysis", LAB / "analysis.py")
+    _spec = importlib.util.spec_from_file_location("lab_analysis", CODE / "analysis.py")
     analysis = importlib.util.module_from_spec(_spec)
     sys.modules["lab_analysis"] = analysis
     _spec.loader.exec_module(analysis)

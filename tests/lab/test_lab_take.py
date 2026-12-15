@@ -5,6 +5,7 @@ measurements/ecal.py on the very same runs.
 """
 
 import importlib.util
+from pathlib import Path
 import json
 import sys
 
@@ -207,7 +208,7 @@ def test_plot_take(cfg, rig, dbpath, ideals, tmp_path):
 # ---------------------------------------------------------------------------
 
 def _old_ecal():
-    meas = LAB.parent
+    meas = Path(__file__).resolve().parents[2] / "measurements"      # mm4250-switch/measurements
     if str(meas) not in sys.path:
         sys.path.append(str(meas))
     spec = importlib.util.spec_from_file_location("old_ecal_for_lab_tests", meas / "ecal.py")

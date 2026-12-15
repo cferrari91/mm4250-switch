@@ -1,6 +1,6 @@
 """
-Run measurements/lab's notebooks top to bottom against the fakes, in a
-real Jupyter kernel, without changing the notebooks.
+Run the lab notebooks (the framework's Users/Charlie_Ferrari/) top to bottom against the
+fakes, in a real Jupyter kernel, without changing the notebooks.
 
     python tests/lab/notebook_runner.py OUT_DIR            # both notebooks, executed copies in OUT_DIR
 
@@ -13,9 +13,9 @@ How (also what tests/lab/test_lab_notebooks.py does):
                                                    E:/QCoDeS root pointed at <tmp>/QCoDeS
                                                    (a stand-in with the same layout if the
                                                    framework checkout isn't beside this repo)
-       framework/Users/Charlie_Ferrari/lab/        a copy of measurements/lab, plus
-                                                   ideals_295K/ = the fake chain's definitions
-  2. A python3 kernel started in that lab/ folder.
+       framework/Users/Charlie_Ferrari/lab/        a copy of Users/Charlie_Ferrari, plus
+                                                   nist_definitions/295K/ = the fake chain's definitions
+  2. A python3 kernel started in the notebook's own folder (lab/, or lab/tools/), as Jupyter does.
   3. Before the first cell, a preamble (not part of the notebook) puts fake
      modules in sys.modules: drivers.KeysightVNA_driver.KeysightP5004B and
      drivers.MM4250_QCodes_driver.MM4250 return tests/lab/fakes.py's FakeVNA
@@ -40,7 +40,9 @@ import nbformat
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-LAB = REPO / "measurements" / "lab"
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+from conftest import LAB, SWEEP  # noqa: E402   the framework's Users/Charlie_Ferrari
 
 
 def _real_helper():
@@ -93,7 +95,7 @@ def make_daq_layout(tmp):
     lab = fw / "Users" / "Charlie_Ferrari" / "lab"
     shutil.copytree(LAB, lab, ignore=shutil.ignore_patterns(
         "__pycache__", "local_databases", "Sweeps", "db_backups", ".ipynb_checkpoints",
-        "ideals_*"))
+        "nist_definitions", "teams_webhook.txt"))
     return lab, qroot, which
 
 
@@ -103,16 +105,16 @@ NOTEBOOK_POINTS = 2001     # POINTS in both notebooks: the fake chain must match
 def preamble(lab, fridge="295", noise=0.0):
     """Kernel code run before the first cell. fridge: kelvin as text, or "novpn"."""
     cfg = json.loads((lab / "cooldowns" / "CD05.json").read_text())
-    s = dict(cfg["sweep"], points=NOTEBOOK_POINTS)   # the notebooks' POINTS (not in the file)
+    s = dict(SWEEP, points=NOTEBOOK_POINTS)   # the notebooks' band and POINTS (not in the file)
     return textwrap.dedent(f'''
         import sys, types
         sys.path.insert(0, r"{HERE}")
         import fakes
         rig = fakes.make_rig({s["start_hz"]!r}, {s["stop_hz"]!r}, {s["points"]!r},
                              thru=({cfg["lines"]["thru"]!r}, {cfg["thru_channel"]!r}), noise={noise!r})
-        rig.chain.write_ideals(r"{lab / "ideals_295K"}")
+        rig.chain.write_ideals(r"{lab / "nist_definitions" / "295K"}")
         # fakes uses tests/test_ecal.py, which imports the OLD measurements/ecal.py and
-        # plots.py under the same names; forget them so the notebook gets lab/'s.
+        # plots.py under the same names; forget them so the notebook gets lab/code/'s.
         for _name in ("ecal", "plots", "vna", "db", "read_db", "sweep_db", "vna_measure"):
             sys.modules.pop(_name, None)
         sys.path[:] = [p for p in sys.path if not p.rstrip("/").endswith("measurements")]

@@ -13,13 +13,13 @@ import sqlite3
 import numpy as np
 import pytest
 
-from conftest import LAB, db, ecal, vna
+from conftest import CODE, LAB, SWEEP, db, ecal, vna
 
 sv = vna.sv
 
 
 def _analysis():
-    """measurements/lab/analysis.py, loaded the way test_lab_analysis does (it imports db, ecal)."""
+    """code/analysis.py, loaded the way test_lab_analysis does (it imports db, ecal)."""
     import importlib.util
     import sys
     if "lab_analysis" in sys.modules:
@@ -27,7 +27,7 @@ def _analysis():
     saved = {n: sys.modules.get(n) for n in ("db", "ecal")}
     sys.modules.update(db=db, ecal=ecal)
     try:
-        spec = importlib.util.spec_from_file_location("lab_analysis", LAB / "analysis.py")
+        spec = importlib.util.spec_from_file_location("lab_analysis", CODE / "analysis.py")
         mod = importlib.util.module_from_spec(spec)
         sys.modules["lab_analysis"] = mod
         spec.loader.exec_module(mod)
@@ -45,7 +45,7 @@ def _params(rig):
 
 
 def _setup(cfg, rig, mode="forward"):
-    vna.setup_sweep(rig.vna, db.with_sweep(cfg, 201, -20, mode)["sweep"])
+    vna.setup_sweep(rig.vna, db.with_sweep(cfg, 201, -20, mode, **SWEEP)["sweep"])
 
 
 def _measure(rig, pos=4, mode="forward"):
@@ -56,35 +56,31 @@ def _measure(rig, pos=4, mode="forward"):
 
 def test_with_sweep_defaults_to_forward_and_takes_2port():
     base = db.load_cooldown(LAB / "cooldowns" / "CD05.json")
-    assert db.with_sweep(base, 201, -20)["sweep"]["mode"] == "forward"
-    assert db.with_sweep(base, 201, -20, "2port")["sweep"]["mode"] == "2port"
-    assert "mode" not in base["sweep"]
+    assert db.with_sweep(base, 201, -20, **SWEEP)["sweep"]["mode"] == "forward"
+    assert db.with_sweep(base, 201, -20, "2port", **SWEEP)["sweep"]["mode"] == "2port"
+    assert "sweep" not in base
 
 
 @pytest.mark.parametrize("mode", ["2-port", "Forward", None, "reverse"])
 def test_with_sweep_refuses_an_unknown_mode(mode):
     base = db.load_cooldown(LAB / "cooldowns" / "CD05.json")
     with pytest.raises(ValueError, match="SWEEP_MODE must be one of"):
-        db.with_sweep(base, 201, -20, mode)
+        db.with_sweep(base, 201, -20, mode, **SWEEP)
 
 
-def test_forward_refused_when_the_file_corrects_from_a_reverse_parameter(tmp_path):
+def test_forward_refused_when_correcting_from_a_reverse_parameter():
+    cfg = db.load_cooldown(LAB / "cooldowns" / "CD05.json")
+    with pytest.raises(ValueError, match="CORRECT_SPARAM S22 isn't measured with SWEEP_MODE 'forward'"):
+        db.with_sweep(cfg, 201, -20, correct_sparam="S22", **SWEEP)
+    assert db.with_sweep(cfg, 201, -20, "2port", correct_sparam="S22", **SWEEP)["sweep"]["mode"] == "2port"
+
+
+def test_sweep_settings_in_the_cooldown_file_are_refused(tmp_path):
     data = json.loads((LAB / "cooldowns" / "CD05.json").read_text())
-    data["correct_sparam"] = "S22"
-    path = tmp_path / "CD_s22.json"
-    path.write_text(json.dumps(data))
-    cfg = db.load_cooldown(path)
-    with pytest.raises(ValueError, match="correct_sparam is S22"):
-        db.with_sweep(cfg, 201, -20)
-    assert db.with_sweep(cfg, 201, -20, "2port")["sweep"]["mode"] == "2port"
-
-
-def test_mode_in_the_cooldown_file_is_refused(tmp_path):
-    data = json.loads((LAB / "cooldowns" / "CD05.json").read_text())
-    data["sweep"]["mode"] = "2port"
+    data["sweep"] = {"start_hz": 510e6, "stop_hz": 610e6, "if_bandwidth_hz": 1000, "mode": "2port"}
     path = tmp_path / "CD_mode.json"
     path.write_text(json.dumps(data))
-    with pytest.raises(ValueError, match="mode now set in the notebook.*SWEEP_MODE"):
+    with pytest.raises(ValueError, match="sweep: now set in the notebooks"):
         db.load_cooldown(path)
 
 
@@ -222,7 +218,7 @@ def test_forward_take_saves_s11_s21_records_the_mode_and_corrects(cfg, rig, dbpa
 
 def test_2port_take_still_saves_all_four(cfg, rig, dbpath):
     save = db.Saver(dbpath, "take", files=True)
-    t = vna.take(db.with_sweep(cfg, 201, -20, "2port"), rig.vna, rig.switch, rig.fridge,
+    t = vna.take(db.with_sweep(cfg, 201, -20, "2port", **SWEEP), rig.vna, rig.switch, rig.fridge,
                  channels=[4], save=save)
     assert rig.vna.reverse_sweeps == 7
     run = db.load_take(t["take_id"], dbpath)["repeats"][0]["ports"][4]
@@ -242,7 +238,7 @@ def test_stuck_and_thru_checks_run_forward_only(cfg, rig):
 
 
 def test_a_forward_take_after_a_2port_one_refuses_until_the_traces_go(cfg, rig, dbpath):
-    vna.take(db.with_sweep(cfg, 201, -20, "2port"), rig.vna, rig.switch, rig.fridge,
+    vna.take(db.with_sweep(cfg, 201, -20, "2port", **SWEEP), rig.vna, rig.switch, rig.fridge,
              channels=[4], save=db.Saver(dbpath, "take"))
     moves = len(rig.switch.moves)
     with pytest.raises(RuntimeError, match="Nothing was measured"):

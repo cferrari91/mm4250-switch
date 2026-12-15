@@ -6,7 +6,8 @@ name: tests
 #
 # Folder layout on the runner, same as on the laptop's SD Code/:
 #   mm4250-switch/                       this repo
-#   QCoDeS-Measurement-Framework/        scripts/ + drivers/ only (private: needs the token)
+#   QCoDeS-Measurement-Framework/        scripts/ + drivers/ + Users/Charlie_Ferrari/ (the lab
+#                                        code tests/lab/ tests, since 2026-12-15; private: needs the token)
 #   nist_MM4250_calibration_data_2025/   two folders the NIST tests read (public)
 #   Archive/mm4250-ecal/                 NIST's e-cal notebook data (public)
 
@@ -26,8 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # Framework branch that has scripts/switch_vna.py (only charlie-p8 as of
-      # 2026-11-30). Change to main once switch_vna.py is merged there.
+      # Framework branch with scripts/switch_vna.py and the lab code in its
+      # Users/Charlie_Ferrari/ layout (only charlie-p8 as of 2026-12-15). Change to
+      # main once those are merged there.
       FRAMEWORK_REF: charlie-p8
       # Repo secret: read-only token for QTSF-Mines/QCoDeS-Measurement-Framework.
       # Without it, tests/lab/ is skipped (with a warning) and the rest still runs.
@@ -42,7 +44,7 @@ jobs:
           path: mm4250-switch
           persist-credentials: false
 
-      - name: Check out the framework (scripts/ and drivers/)
+      - name: Check out the framework (scripts/, drivers/ and the lab code in Users/Charlie_Ferrari/)
         if: env.HAS_FRAMEWORK_TOKEN == 'true'
         uses: actions/checkout@v6
         with:
@@ -53,6 +55,7 @@ jobs:
           sparse-checkout: |
             scripts
             drivers
+            Users/Charlie_Ferrari
           persist-credentials: false
 
       - name: Check out NIST's calibration data (2 folders)
