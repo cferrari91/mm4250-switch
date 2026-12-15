@@ -1,6 +1,6 @@
 # Finalized driver: DAQ hardware checks
 
-Hardware checks for `drivers/MM4250_finalized.py` (class `MM4250`)
+Hardware checks for `drivers/MenloMicro_MM4250.py` (class `MM4250`)
 before it goes to QCoDeS/Qcodes_contrib_drivers. The hardware-free tests all
 pass, but the new HID code (1 s read timeout, reply echo check, cleanup on a
 failed connect, `serial_number=`) has not run on the real board yet. The
@@ -12,7 +12,7 @@ Put them in their own subfolder,
 `C:\Users\QTSF_DAQ\Measuring_scripts\QCoDeS-Measurement-Framework\Users\Charlie_Ferrari\finalized_driver_check\`,
 keeping `drivers/` and `tests/` side by side inside it:
 
-- `drivers/MM4250_finalized.py`
+- `drivers/MenloMicro_MM4250.py`
 - `tests/hardware_check_MM4250_finalized.py`
 
 Not directly in `Users\Charlie_Ferrari\`: the notebook imports from the first
@@ -20,7 +20,7 @@ Not directly in `Users\Charlie_Ferrari\`: the notebook imports from the first
 hide the framework's and break `from drivers.KeysightVNA_driver import ...`.
 
 If they end up somewhere else, pass the driver path explicitly with
-`--driver <path to MM4250_finalized.py>`.
+`--driver <path to MenloMicro_MM4250.py>`.
 
 ## 2. Safety first
 
@@ -49,7 +49,7 @@ python hardware_check_MM4250_finalized.py --unplug
 Partway through, it asks you to unplug the board and then plug it back in. This
 checks that the driver raises an error within about 1 s instead of hanging.
 
-## 4. Paste the whole output back to Claude
+## 4. Save the whole output
 
 What each part answers and what changes depending on the answer:
 
@@ -68,11 +68,11 @@ Run `docs/MM4250_finalized_example.ipynb` on the DAQ once so the PR notebook
 has saved outputs. It imports from `qcodes_contrib_drivers`, so it needs the
 fork branch installed.
 
-1. First run `pip show qcodes_contrib_drivers` on the DAQ and tell Claude what
+1. First run `pip show qcodes_contrib_drivers` on the DAQ and note what
    it says. Installing the fork replaces whatever version is there, so check
    before touching the lab environment.
 2. Same safety rules as step 2: RF off, both switches will move.
-3. Send the saved notebook to Claude before committing, so the outputs can be
-   checked for DAQ paths and usernames.
+3. Before committing the saved notebook, check its outputs for DAQ paths and
+   usernames.
 
 After that: fork, branch and PR commands, then the newfragment once the PR has a number.

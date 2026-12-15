@@ -78,7 +78,7 @@ SPARAMS_2PORT = ("S11", "S12", "S21", "S22")
 # slew rate, so the contacts finish closing later than they would on the
 # bench. 50 ms is twice that. It costs nothing next to a sweep that takes
 # seconds, and the RF source is still off while it runs (see _select).
-# MM4250_QCodes_driver.py doesn't wait on its own; MM4250_finalized.py
+# MM4250_QCodes_driver.py doesn't wait on its own; MenloMicro_MM4250.py
 # waits 25 ms, and this adds to it harmlessly.
 SWITCH_SETTLE_S = 0.05
 

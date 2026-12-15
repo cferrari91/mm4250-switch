@@ -1,14 +1,14 @@
-"""Hardware checks for drivers/MM4250_finalized.py, run on the lab DAQ.
+"""Hardware checks for drivers/MenloMicro_MM4250.py, run on the lab DAQ.
 
 Not a pytest file (pytest only collects test_*.py). It moves the switch, so
 turn the VNA RF output off first. Run from a terminal in the env that has
 hidapi:
 
     python hardware_check_MM4250_finalized.py
-    python hardware_check_MM4250_finalized.py --driver C:\\path\\to\\MM4250_finalized.py
+    python hardware_check_MM4250_finalized.py --driver C:\\path\\to\\MenloMicro_MM4250.py
     python hardware_check_MM4250_finalized.py --unplug   # also run the unplug test
 
-Paste the whole output back to Claude. Part 1 talks to the board with raw
+Save the whole output. Part 1 talks to the board with raw
 hidapi calls (no driver) to answer protocol questions; part 2 runs the
 driver itself.
 """
@@ -113,7 +113,7 @@ def part1_raw_protocol(hid):
 
 
 def load_driver(path):
-    spec = importlib.util.spec_from_file_location("MM4250_finalized", path)
+    spec = importlib.util.spec_from_file_location("MenloMicro_MM4250", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -212,7 +212,7 @@ def part3_unplug(mm):
 def main():
     here = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser()
-    parser.add_argument("--driver", default=str(here.parent / "drivers" / "MM4250_finalized.py"))
+    parser.add_argument("--driver", default=str(here.parent / "drivers" / "MenloMicro_MM4250.py"))
     parser.add_argument("--unplug", action="store_true")
     args = parser.parse_args()
 

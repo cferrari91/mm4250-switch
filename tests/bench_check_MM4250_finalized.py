@@ -1,4 +1,4 @@
-"""Bench checks for drivers/MM4250_finalized.py, run on the lab DAQ.
+"""Bench checks for drivers/MenloMicro_MM4250.py, run on the lab DAQ.
 
 Follow-up to hardware_check_MM4250_finalized.py (which passed 2026-10-22).
 These answer the questions still open before the driver is changed:
@@ -17,10 +17,10 @@ this tests folder in the env that has hidapi:
 
     python bench_check_MM4250_finalized.py              # all four
     python bench_check_MM4250_finalized.py --only 1 4   # just some
-    python bench_check_MM4250_finalized.py --driver C:\\path\\to\\MM4250_finalized.py
+    python bench_check_MM4250_finalized.py --driver C:\\path\\to\\MenloMicro_MM4250.py
 
-Checks 2 and 3 ask you to unplug and replug the board's USB cable. Paste the
-whole output back to Claude. The switch is left on ALL_OPEN.
+Checks 2 and 3 ask you to unplug and replug the board's USB cable. Save the
+whole output. The switch is left on ALL_OPEN.
 """
 
 import argparse
@@ -159,7 +159,7 @@ def check2_and_3_replug(mm, run2, run3):
 
 SECOND_PROCESS = r"""
 import importlib.util, sys, time
-spec = importlib.util.spec_from_file_location("MM4250_finalized", sys.argv[1])
+spec = importlib.util.spec_from_file_location("MenloMicro_MM4250", sys.argv[1])
 mm = importlib.util.module_from_spec(spec); spec.loader.exec_module(mm)
 try:
     s = mm.MM4250("other", reset_on_connect=False)
@@ -216,7 +216,7 @@ def check4_second_connection(mm, driver_path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--driver", default=str(HERE.parent / "drivers" / "MM4250_finalized.py"))
+    parser.add_argument("--driver", default=str(HERE.parent / "drivers" / "MenloMicro_MM4250.py"))
     parser.add_argument("--only", nargs="+", type=int, choices=[1, 2, 3, 4])
     args = parser.parse_args()
     run = set(args.only or [1, 2, 3, 4])

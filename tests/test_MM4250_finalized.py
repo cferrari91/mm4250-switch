@@ -1,4 +1,4 @@
-"""Hardware-free tests for drivers/MM4250_finalized.py.
+"""Hardware-free tests for drivers/MenloMicro_MM4250.py.
 
 The USB HID driver board is replaced by FakeDriverBoard, which mimics the
 board's load-buffer / commit / read-back protocol. Run from the repo root:
@@ -17,8 +17,8 @@ from qcodes.instrument import Instrument
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import drivers.MM4250_finalized as mm  # noqa: E402
-from drivers.MM4250_finalized import (  # noqa: E402
+import drivers.MenloMicro_MM4250 as mm  # noqa: E402
+from drivers.MenloMicro_MM4250 import (  # noqa: E402
     STATE_HV_PINS,
     STATE_WIRE_BYTES,
     MM4250,
