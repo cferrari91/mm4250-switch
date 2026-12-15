@@ -112,9 +112,9 @@ def test_stuck_check_notebook(tmp_path):
 def test_stuck_check_notebook_saving_and_a_stuck_channel(tmp_path):
     lab, qroot, _ = make_daq_layout(tmp_path)
     edits = [('''SAVE_DB = False          # True: every position into the "stuck" database
-SAVE_TOUCHSTONE = False  # True: one .s2p per position + positions.csv in Sweeps/stuck_check/''',
-              '''SAVE_DB = True          # True: every position into the "stuck" database
-SAVE_TOUCHSTONE = True  # True: one .s2p per position + positions.csv in Sweeps/stuck_check/''')]
+SAVE_TOUCHSTONE = False  # True: one .s2p per position + positions.csv (+ path_check''',
+              '''SAVE_DB = True           # True: every position into the "stuck" database
+SAVE_TOUCHSTONE = True   # True: one .s2p per position + positions.csv (+ path_check''')]
     pre = preamble(lab, fridge="60", noise=1e-4) + "\nrig.switch.stuck_open = {5}\n"
     nb = run(lab / "stuck_check.ipynb", lab, pre, edits=edits)
     log = nb.metadata["runner_log"]
@@ -125,8 +125,8 @@ SAVE_TOUCHSTONE = True  # True: one .s2p per position + positions.csv in Sweeps/
     folder = next((cd / "Sweeps" / "stuck_check").iterdir())
     assert len(list(folder.glob("*.s2p"))) == 17 and (folder / "positions.csv").is_file()
     assert (folder / "path_check.csv").is_file() and (folder / "path_check.png").is_file()
-    assert "Path check" in log
-    assert "STUCK OPEN?" not in log           # pass_db is null in CD05.json: numbers only
+    assert "Stuck + path check" in log and "No reference for this cooldown yet" in log
+    assert "STUCK OPEN?" not in log           # PASS_DB is None: numbers only
 
 
 def test_analysis_notebook(tmp_path):
@@ -229,6 +229,30 @@ print("CHECKS OK")
     nb = run(lab / "tools" / "gate_lines.ipynb", lab / "tools", pre, post=post, edits=edits)
     log = nb.metadata["runner_log"]
     assert "CHECKS OK" in log and "HV16 = Micro-D pin 19 (RF4)" in log
+
+def test_stuck_check_notebook_saves_a_reference_and_uses_it(tmp_path):
+    """SAVE_REFERENCE on: the run is saved beside the stuck database; a second check (in
+    the post code) picks it and finds every channel the same."""
+    lab, qroot, _ = make_daq_layout(tmp_path)
+    edits = [("SAVE_REFERENCE = False   #", "SAVE_REFERENCE = True    #"),
+             ("REF_TEMP_K = None        #", "REF_TEMP_K = 295         #")]
+    post = """
+refs = ecal.load_path_references(REF_FILE)
+assert len(refs) == 1 and refs[0]["check_id"] == stuck["check_id"] and refs[0]["temp_k"] == 295.0
+assert REF_FILE.name == "path_reference.json" and REF_FILE.parent == STUCK_DB.parent
+again = vna.stuck_check(db.with_sweep(cfg, POINTS, POWER_DBM, SWEEP_MODE, start_hz=START_HZ,
+                        stop_hz=STOP_HZ, if_bandwidth_hz=IFBW_HZ), ksvna, switch, fridge)
+p2 = ecal.path_check(again, verbose=False)
+assert ecal.compare_path(p2, ecal.pick_path_reference(refs, 295)) == []
+assert all(v["vs_ref"] in ("same", "no reference") for v in p2.values())
+print("REF OK")
+"""
+    nb = run(lab / "stuck_check.ipynb", lab, preamble(lab, fridge="novpn", noise=1e-4), post=post,
+             edits=edits)
+    log = nb.metadata["runner_log"]
+    assert "REF OK" in log and "Saved reference" in log
+    assert (qroot / "Project_8" / "Cooldown_05" / "path_reference.json").is_file()
+
 
 def test_stuck_check_notebook_automatic_run(tmp_path):
     """AUTO_RUN on, CFP at 60 K and a 70 K trigger: started late, so it runs once at once."""

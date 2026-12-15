@@ -94,3 +94,18 @@ def test_stuck_check_message_names_the_bad_channel(cfg):
     op = Opener()
     assert teams.post_stuck_check(URL, stuck, path, cfg, opener=op) is True
     assert "PROBLEM: RF4" in op.sent[0][1]["attachments"][0]["content"]["body"][0]["text"]
+
+
+def test_stuck_check_message_names_a_channel_nearer_than_its_reference(cfg):
+    s = cfg["sweep"]
+    rig = make_gate_rig(s["start_hz"], s["stop_hz"], s["points"])
+    stuck = vna.stuck_check(cfg, rig.vna, rig.switch, rig.fridge)
+    path = ecal.path_check(stuck, verbose=False)
+    ref = ecal.path_reference(stuck, path)
+    ref["channels"]["4"]["one_way_ns"] = 0.45
+    ref["channels"]["1"]["one_way_ns"] = 0.27
+    ecal.compare_path(path, ref)
+    title, facts, _ = teams.stuck_check_message(stuck, path, cfg)
+    assert "PROBLEM: RF4" in title and "RF1" not in title
+    assert dict(facts)[path[4]["label"]].startswith("NEARER than its reference (0.45 ns)")
+    assert "changed: reaches a load" in dict(facts)[path[1]["label"]]

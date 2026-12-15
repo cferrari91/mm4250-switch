@@ -114,3 +114,127 @@ def test_real_cooldown5_rf4_stops_inside_the_switch():
     assert path[1]["verdict"] == path[6]["verdict"] == "at connector"
     assert path[2]["verdict"] == "at connector" and path[2]["one_way_ns"] > 1
     assert path[3]["verdict"] == path[5]["verdict"] == "matched"
+
+
+# ---------------------------------------------------------------------------
+# References: each channel against a saved good run (ecal.path_reference / compare_path)
+# ---------------------------------------------------------------------------
+
+def _checked(cfg, gate_rig, dead=()):
+    gate_rig.switch.dead = set(dead)
+    stuck = _stuck(cfg, gate_rig)
+    return stuck, ecal.path_check(stuck, verbose=False)
+
+
+def test_reference_leaves_out_a_channel_that_is_not_closed(cfg, gate_rig):
+    stuck, path = _checked(cfg, gate_rig, dead={16})
+    ref = ecal.path_reference(stuck, path, cfg)
+    assert ref["left_out"] == [4] and "4" not in ref["channels"] and len(ref["channels"]) == 5
+    assert ref["switch_serial"] == "SN0077" and ref["cooldown"] == 5
+    assert ref["channels"]["1"] == {"label": path[1]["label"], "mag_db": round(path[1]["mag_db"], 2),
+                                    "one_way_ns": None, "verdict": "matched"}
+    assert ecal.path_reference(stuck, path, temp_k=295)["temp_k"] == 295.0
+
+
+def test_save_adds_and_never_overwrites(cfg, gate_rig, tmp_path, capsys):
+    f = tmp_path / "Cooldown_05" / "path_reference.json"
+    assert ecal.load_path_references(f) == []
+    stuck, path = _checked(cfg, gate_rig)
+    ecal.save_path_reference(ecal.path_reference(stuck, path, temp_k=295), f)
+    ecal.save_path_reference(ecal.path_reference(stuck, path, temp_k=0.06), f)
+    refs = ecal.load_path_references(f)
+    assert [r["temp_k"] for r in refs] == [295.0, 0.06] and not (tmp_path / "Cooldown_05" / "path_reference.json.tmp").exists()
+    assert "2 references there now" in capsys.readouterr().out
+
+
+def test_pick_the_newest_from_the_same_range():
+    refs = [{"check_id": "warm1", "temp_k": 295}, {"check_id": "cold1", "temp_k": 0.06},
+            {"check_id": "warm2", "temp_k": 290}, {"check_id": "unknown", "temp_k": None}]
+    assert ecal.pick_path_reference(refs, 296)["check_id"] == "warm2"
+    assert ecal.pick_path_reference(refs, 0.058)["check_id"] == "cold1"
+    assert ecal.pick_path_reference(refs[:1], 0.058)["check_id"] == "warm1"     # none cold: the newest
+    assert ecal.pick_path_reference(refs, None)["check_id"] == "unknown"        # no reading: the newest
+    assert ecal.pick_path_reference([], 4) is None
+
+
+def test_compare_healthy_run_is_the_same(cfg, gate_rig):
+    stuck, path = _checked(cfg, gate_rig)
+    ref = ecal.path_reference(stuck, path)
+    stuck2, path2 = _checked(cfg, gate_rig)
+    assert ecal.compare_path(path2, ref) == []
+    assert all(v["vs_ref"] == "same" for v in path2.values())
+
+
+def test_nearer_than_the_reference_is_a_problem_even_past_the_020_line(cfg, gate_rig):
+    stuck, path = _checked(cfg, gate_rig)                       # RF4 reflects at 0.30 ns, at connector
+    ref = ecal.path_reference(stuck, path)
+    ref["channels"]["4"]["one_way_ns"] = 0.40                    # it used to reach 0.10 ns further
+    problems = ecal.compare_path(path, ref)
+    assert path[4]["verdict"] == "at connector" and path[4]["vs_ref"] == "NEARER"
+    assert len(problems) == 1 and problems[0].startswith("RF4: reflects at 0.300 ns, 0.100 ns nearer")
+    ref["channels"]["4"]["one_way_ns"] = 0.32                    # within the 0.03 ns tolerance
+    assert ecal.compare_path(path, ref) == [] and path[4]["vs_ref"] == "same"
+    assert ecal.compare_path(path, ref, tol_ns=0.01) != []
+
+
+def test_changes_that_are_not_nearer_are_notes(cfg, gate_rig):
+    stuck, path = _checked(cfg, gate_rig)
+    ref = ecal.path_reference(stuck, path)
+    ref["channels"]["4"]["one_way_ns"] = None                    # RF4 used to reach a load
+    ref["channels"]["1"]["one_way_ns"] = 0.27                    # RF1 used to reflect (now a load)
+    ref["channels"]["2"] = None                                  # no reference for RF2
+    assert ecal.compare_path(path, ref) == []
+    assert path[4]["vs_ref"].startswith("changed: reflects at 0.30 ns")
+    assert path[1]["vs_ref"].startswith("changed: reaches a load")
+    assert path[2]["vs_ref"] == "no reference"
+    ref["channels"]["4"]["one_way_ns"] = 0.20
+    ecal.compare_path(path, ref)
+    assert path[4]["vs_ref"].startswith("changed: reflects further out")
+
+
+def test_not_closed_stays_not_closed_with_a_reference(cfg, gate_rig):
+    stuck, path = _checked(cfg, gate_rig)
+    ref = ecal.path_reference(stuck, path)
+    stuck2, path2 = _checked(cfg, gate_rig, dead={16})
+    assert ecal.compare_path(path2, ref) == []                   # NEARER is only for paths that reach out
+    assert path2[4]["verdict"] == "INSIDE" and path2[4]["vs_ref"] == "no reference"
+    assert ecal.compare_path(path2, None) == []
+
+
+def test_one_table_names_every_problem(cfg, gate_rig, capsys):
+    stuck, path = _checked(cfg, gate_rig)
+    ref = ecal.path_reference(stuck, path, temp_k=295)
+    ecal.compare_path(path, ref)
+    assert vna.print_verdict(stuck, path, None, ref) == []
+    out = capsys.readouterr().out
+    assert "Reference: check" in out and "No problems found" in out and "No pass mark" in out
+    assert "INTERNAL_SHORT" in out and "0.300 ns" in out
+
+    stuck2, path2 = _checked(cfg, gate_rig, dead={16})
+    ecal.compare_path(path2, ref)
+    problems = vna.print_verdict(stuck2, path2, 10, ref)
+    out = capsys.readouterr().out
+    assert problems == ["RF4: NOT CLOSED, reflects at 0.130 ns (inside the switch)"]
+    assert "NOT CLOSED: stops inside the switch" in out and "PROBLEMS:" in out
+
+    path3 = ecal.path_check(stuck, verbose=False)
+    r3 = ecal.path_reference(stuck, path3)
+    r3["channels"]["4"]["one_way_ns"] = 0.45
+    ecal.compare_path(path3, r3)
+    problems = vna.print_verdict(stuck, path3, None, r3)
+    assert problems == ["RF4: reflects at 0.300 ns, nearer than its reference (0.450 ns)"]
+    assert "NEARER than its reference" in capsys.readouterr().out
+    vna.print_verdict(stuck, path3, None, None)
+    assert "No reference for this cooldown yet" in capsys.readouterr().out
+
+
+def test_plot_and_csv_show_the_reference(cfg, gate_rig, tmp_path):
+    stuck, path = _checked(cfg, gate_rig)
+    ref = ecal.path_reference(stuck, path)
+    ref["channels"]["4"]["one_way_ns"] = 0.45
+    ecal.compare_path(path, ref)
+    fig = plots.plot_path_check(path, "SN0077", 295.0, save=tmp_path / "p.png")
+    assert (tmp_path / "p.png").is_file() and fig is not None
+    rows = list(csv.DictReader(open(db.write_path_csv(path, tmp_path))))
+    r4 = [r for r in rows if r["channel"] == "4"][0]
+    assert r4["vs_reference"] == "NEARER" and float(r4["reference_one_way_ns"]) == 0.45
