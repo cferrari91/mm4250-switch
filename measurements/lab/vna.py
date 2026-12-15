@@ -293,7 +293,34 @@ def print_check(result, pass_db=None):
 # combinations that aren't in Menlo's state table, straight to the driver board, to see
 # what each gate does. Source off for every move; always ends ALL_OPEN.
 
+# Driver HV# <-> MM4250 Micro-D pin (uD#), from Menlo's pinout sheet
+# (Menlo/MM4250_Pin_Outs_20251112.pdf: Figure 2, Tables 4 and 5; same as Menlo's block
+# diagram, Menlo/MM4250_block_diagram.png). "On" = +89 V, "off" = 0 V, against GND (uD14, uD15).
+# The driver board's two Micro-D connectors carry the same lines (every state sends the same
+# 3 bytes to bus A and bus B).
+#
+#   HV1  = uD1    internal load             HV13 = uD16   RF2
+#   HV2  = uD2    RF3, RF4, RF5             HV14 = uD17   RF1
+#   HV3  = uD3    RF1, RF2, RF6             HV15 = uD18   RF6
+#   HV4  = uD4    no connect                HV16 = uD19   RF4
+#   HV5  = uD5    HV pin, in no state       HV17 = uD20   RF3
+#   HV6  = uD6    no connect                HV18 = uD21   RF5
+#   HV7  = uD7    RF2                       HV19 = uD22   RF1, RF2, RF6
+#   HV8  = uD8    RF3, RF4, RF5             HV20 = uD23   RF6
+#   HV9  = uD9    RF3                       HV21 = uD24   RF1
+#   HV10 = uD10   RF4                       HV22 = uD25   no connect
+#   HV11 = uD11   RF5                              uD13   no connect
+#   HV12 = uD12   internal short                   uD14, uD15   GND
+#
+# So HV1-HV12 = uD1-uD12 and HV13-HV22 = uD16-uD25 (ud_pin below).
+
 HV_LINES = range(1, 23)          # the driver board's HV1-HV22 (one Micro-D bus)
+
+
+def ud_pin(line):
+    """HV line -> its MM4250 Micro-D pin (table above): HV10 -> 10, HV16 -> 19."""
+    n = _hv_num(line)
+    return n if n <= 12 else n + 3
 
 
 def _hv_num(line):
@@ -393,6 +420,81 @@ def set_hv_lines(switch, vna, lines):
     print(f"Switch: {hv_label(lines)} only (bytes {' '.join(f'{b:02X}' for b in wire)})"
           + (" (source off during the move)" if was_on else ""))
     return wire
+
+
+def _uses(pins, n):
+    """Which states use line n, short: "RF4", "RF3, RF4, RF5", "internal load"."""
+    out = [k.replace("RFC_", "") if k.startswith("RFC_") else k.lower().replace("_", " ")
+           for k, ls in pins.items() if n in ls]
+    return ", ".join(out) or "no state"
+
+
+def hold_hv_lines(switch, steps, vna=None, ask=input):
+    """
+    For checking gate lines with a DMM: turns on one set of HV lines from `steps` at a time
+    and holds it until you press Enter, then puts every line back to 0 V (ALL_OPEN) before the
+    next set. Nothing is measured or saved. Always ends ALL_OPEN, also after an error or an
+    Interrupt (Jupyter's stop button).
+
+    steps: e.g. [["HV10"], ["HV16"]] (10, "HV10" and "hv10" all work). Only lines some Menlo
+    state uses: HV4-6 and HV22 are refused, like the gate test. Every set is checked before
+    anything moves. vna: the VNA if it's connected; its RF source is turned off first and left
+    off. At every prompt, q + Enter stops (ALL_OPEN). Returns the sets that were turned on.
+
+    Lines on their own aren't in Menlo's state table (each line is still 0 V or +89 V, as in
+    a normal state). With the switch plugged in, its gates see them too.
+    """
+    pins, _ = _driver_tables(switch)              # also checks the byte layout
+    used = {n for ls in pins.values() for n in ls}
+    steps = [tuple(sorted({_hv_num(x) for x in s})) for s in steps]
+    if not steps or any(not s for s in steps):
+        raise ValueError("steps must be a list of non-empty line lists, e.g. [['HV10'], ['HV16']]: "
+                         "nothing moved")
+    bad = sorted({n for s in steps for n in s} - used)
+    if bad:
+        raise ValueError(f"{', '.join(f'HV{n}' for n in bad)}: no Menlo state uses "
+                         f"{'it' if len(bad) == 1 else 'them'}, so not sent. Nothing moved.")
+
+    stop = lambda reply: str(reply).strip().lower() in ("q", "n", "no", "stop")
+    where = lambda s: "; ".join(f"HV{n} = Micro-D pin {ud_pin(n)} ({_uses(pins, n)})" for n in s)
+    print("Hold HV lines for a DMM: each set at +89 V until you press Enter, all lines 0 V "
+          "between sets. Measure against GND = Micro-D pin 14 or 15. q + Enter stops.")
+    if vna is not None:
+        try:
+            if vna.output():
+                vna.output(False)
+                print("VNA RF source turned off (left off).")
+        except Exception as e:
+            print(f"  [warning] couldn't check the VNA's source ({type(e).__name__}: {e}); carrying on")
+    done = []
+    try:
+        for i, s in enumerate(steps, 1):
+            print(f"\n[{i}/{len(steps)}] next: {where(s)}")
+            if stop(ask(f"Enter turns on {hv_label(s)} (q stops): ")):
+                print("Stopped: every line at 0 V.")
+                break
+            wire = hv_wire_bytes(s)
+            _send_hv(switch, wire)
+            done.append(s)
+            print(f"ON: {hv_label(s)} at +89 V (bytes {' '.join(f'{b:02X}' for b in wire)}); "
+                  f"pin{'s' if len(s) > 1 else ''} {', '.join(str(ud_pin(n)) for n in s)} vs GND 14/15")
+            reply = ask(f"Enter turns {hv_label(s)} off (q stops): ")
+            _send_hv(switch, hv_wire_bytes([]))
+            print("Off: every line at 0 V.")
+            if stop(reply):
+                print("Stopped.")
+                break
+    finally:
+        if vna is not None:
+            sv.all_open(switch, vna)              # a full state: overwrites any line set; never raises
+        else:
+            try:
+                switch.open_all()
+            except Exception as e:
+                print(f"  [WARNING] LINES MAY STILL BE ON: run switch.open_all() by hand "
+                      f"({type(e).__name__}: {e})")
+    print(f"Done: {len(done)} set{'s' if len(done) != 1 else ''} held; switch ALL_OPEN.")
+    return done
 
 
 def _measure_hv(switch, vna, lines, fridge, mode):

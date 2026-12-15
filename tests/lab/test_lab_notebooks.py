@@ -202,6 +202,31 @@ print("CHECKS OK")
 
 
 
+def test_stuck_check_notebook_hold_lines(tmp_path):
+    """RUN_HOLD = True on a switch with gates: HV10, then HV16, each held through its prompt,
+    every line off between and after, nothing else run (the gate cells stay off)."""
+    lab, _, _ = make_daq_layout(tmp_path)
+    cfg = json.loads((lab / "cooldowns" / "CD05.json").read_text())
+    s = cfg["sweep"]
+    pre = preamble(lab, fridge="0.058", noise=1e-4) + f'''
+_g = fakes.make_gate_rig({s["start_hz"]!r}, {s["stop_hz"]!r}, {NOTEBOOK_POINTS!r},
+                         thru=({cfg["lines"]["thru"]!r}, {cfg["thru_channel"]!r}), noise=1e-4)
+rig.vna, rig.switch, rig.chain = _g.vna, _g.switch, _g.chain
+'''
+    edits = [("RUN_HOLD = False", "RUN_HOLD = True")]
+    post = '''
+assert held == [(10,), (16,)]
+assert [w for w, _ in rig.switch.raw_moves] == [vna.hv_wire_bytes(x) for x in ([10], [], [16], [])]
+assert not any(h for _, h in rig.switch.raw_moves)
+assert rig.switch.last == "ALL_OPEN" and rig.switch.lines == frozenset()
+hold_prompts = [p for p in PROMPTS if "HV10" in p or "HV16" in p]
+assert len(hold_prompts) == 4 and "Enter turns on HV10" in hold_prompts[0]
+print("CHECKS OK")
+'''
+    nb = run(lab / "stuck_check.ipynb", lab, pre, post=post, edits=edits)
+    log = nb.metadata["runner_log"]
+    assert "CHECKS OK" in log and "HV16 = Micro-D pin 19 (RF4)" in log
+
 def test_stuck_check_notebook_automatic_run(tmp_path):
     """AUTO_RUN on, CFP at 60 K and a 70 K trigger: started late, so it runs once at once."""
     lab, qroot, _ = make_daq_layout(tmp_path)

@@ -196,3 +196,81 @@ def test_custom_lines_refused_before_anything_moves(cfg, gate_rig, combos, chann
         vna.hv_test(cfg, gate_rig.vna, gate_rig.switch, gate_rig.fridge, channels=channels,
                     combos=combos, ask=lambda p: "")
     assert gate_rig.switch.moves == [] and gate_rig.switch.raw_moves == []
+
+
+# ---------------------------------------------------------------------------
+# Holding lines for a DMM (vna.hold_hv_lines) and the HV# -> Micro-D pin map
+
+# Menlo pinout sheet, Table 5: each state's Micro-D pins (typed from the PDF, separately from
+# the driver's HV# column, so this checks ud_pin against Menlo's own uD column).
+MENLO_TABLE5_UD = {"RFC_RF1": (3, 17, 22, 24), "RFC_RF2": (3, 7, 16, 22), "RFC_RF3": (2, 8, 9, 20),
+                   "RFC_RF4": (2, 8, 10, 19), "RFC_RF5": (2, 8, 11, 21), "RFC_RF6": (3, 18, 22, 23),
+                   "INTERNAL_LOAD": (1,), "INTERNAL_SHORT": (12,)}
+
+
+def test_ud_pin_matches_menlo_table5():
+    for state, ud in MENLO_TABLE5_UD.items():
+        assert tuple(sorted(vna.ud_pin(n) for n in PINS[state])) == ud, state
+    assert [vna.ud_pin(x) for x in ("HV10", "HV16", 1, 12, 13, 22)] == [10, 19, 1, 12, 16, 25]
+
+
+def test_hold_lines_one_set_at_a_time(gate_rig, capsys):
+    sw, v = gate_rig.switch, gate_rig.vna
+    v.output(True)
+    seen = []
+    def ask(prompt):
+        seen.append((prompt, sw.lines))
+        return ""
+    done = vna.hold_hv_lines(sw, [["HV10"], [16], ["hv2", "HV8", "HV10"]], vna=v, ask=ask)
+    assert done == [(10,), (16,), (2, 8, 10)]
+    # before each set every line is 0 V; while it's held exactly that set is on
+    assert [set(l) for _, l in seen] == [set(), {10}, set(), {16}, set(), {2, 8, 10}]
+    assert "Enter turns on HV10" in seen[0][0] and "Enter turns HV10 off" in seen[1][0]
+    assert not v.output() and not any(h for _, h in sw.raw_moves)     # source off, never back on
+    assert sw.last == "ALL_OPEN" and sw.lines == frozenset()
+    out = capsys.readouterr().out
+    assert "HV10 = Micro-D pin 10 (RF4)" in out and "HV16 = Micro-D pin 19 (RF4)" in out
+    assert "HV2 = Micro-D pin 2 (RF3, RF4, RF5)" in out
+
+
+def test_hold_lines_without_a_vna(gate_rig):
+    sw = gate_rig.switch
+    sw.vna = None
+    assert vna.hold_hv_lines(sw, [["HV10"]], ask=lambda p: "") == [(10,)]
+    assert sw.last == "ALL_OPEN" and sw.lines == frozenset()
+
+
+def test_hold_lines_stops(gate_rig):
+    sw = gate_rig.switch
+    assert vna.hold_hv_lines(sw, [["HV10"], ["HV16"]], vna=gate_rig.vna, ask=lambda p: "q") == []
+    assert sw.raw_moves == [] and sw.lines == frozenset()
+    replies = iter(["", "q"])                     # turn HV10 on, then q at "turns it off"
+    assert vna.hold_hv_lines(sw, [["HV10"], ["HV16"]], vna=gate_rig.vna,
+                             ask=lambda p: next(replies)) == [(10,)]
+    assert sw.last == "ALL_OPEN" and sw.lines == frozenset()
+
+
+def test_hold_lines_interrupt_ends_open(gate_rig):
+    sw = gate_rig.switch
+    calls = []
+    def ask(prompt):
+        calls.append(prompt)
+        if len(calls) == 2:                       # while HV10 is held
+            raise KeyboardInterrupt
+        return ""
+    with pytest.raises(KeyboardInterrupt):
+        vna.hold_hv_lines(sw, [["HV10"], ["HV16"]], vna=gate_rig.vna, ask=ask)
+    assert sw.lines == frozenset() and sw.last == "ALL_OPEN"
+
+
+@pytest.mark.parametrize("steps, match", [
+    ([["HV10"], ["HV4"]], "HV4: no Menlo state uses it"),
+    ([["HV22"]], "HV22: no Menlo state uses it"),
+    ([[]], "non-empty"),
+    ([], "non-empty"),
+    ([["HV23"]], "HV1-HV22"),
+])
+def test_hold_lines_refused_before_anything_moves(gate_rig, steps, match):
+    with pytest.raises(ValueError, match=match):
+        vna.hold_hv_lines(gate_rig.switch, steps, vna=gate_rig.vna, ask=lambda p: "")
+    assert gate_rig.switch.moves == [] and gate_rig.switch.raw_moves == []
