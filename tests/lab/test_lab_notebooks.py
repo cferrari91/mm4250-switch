@@ -98,6 +98,8 @@ def test_stuck_check_notebook(tmp_path):
              post=CHECK_STUCK, out=tmp_path / "stuck_check.executed.ipynb")
     log = nb.metadata["runner_log"]
     assert "CHECKS OK" in log and "No pass mark" in log and "OK: it closes and opens" in log
+    assert "[teams] not sent: no webhook" in log          # no teams_webhook.txt in a fresh copy
+    assert "Automatic stuck check not started" in log     # AUTO_RUN is False by default
     assert "RF2 held" in log and "MXP --" in log
     assert log.count("[prompt]") == 2
     assert not list(qroot.rglob("*.db"))                                        # no database by default
@@ -198,3 +200,23 @@ print("CHECKS OK")
     assert sorted(len(list(f.glob("*.s2p"))) for f in folders) == [17, 25]
     assert all((f / "positions.csv").is_file() for f in folders)
 
+
+
+def test_stuck_check_notebook_automatic_run(tmp_path):
+    """AUTO_RUN on, CFP at 60 K and a 70 K trigger: started late, so it runs once at once."""
+    lab, qroot, _ = make_daq_layout(tmp_path)
+    edits = [("AUTO_RUN = False         #", "AUTO_RUN = True          #"),
+             ("TRIGGERS_K = [50]        #", "TRIGGERS_K = [70]        #"),
+             ("POLL_S = 60              #", "POLL_S = 0               #")]
+    pre = preamble(lab, fridge="60", noise=1e-4) + "\nrig.fridge.cfp = rig.fridge.mxp\n"
+    post = """
+assert len(auto) == 1 and auto[0][0] == 70.0 and auto[0][1] == 60.0
+assert rig.switch.last == "ALL_OPEN"
+print("AUTO OK")
+"""
+    nb = run(lab / "stuck_check.ipynb", lab, pre, edits=edits, post=post)
+    log = nb.metadata["runner_log"]
+    assert "AUTO OK" in log and "running now (late)" in log
+    cd = qroot / "Project_8" / "Cooldown_05"
+    folders = [f for f in (cd / "Sweeps" / "stuck_check").iterdir() if (f / "path_check.csv").is_file()]
+    assert folders and all((f / "path_check.png").is_file() for f in folders)

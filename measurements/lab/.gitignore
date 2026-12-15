@@ -14,3 +14,6 @@ ideals_295K/
 
 __pycache__/
 .ipynb_checkpoints/
+
+# Teams webhook URL (a secret: anyone with it can post to the chat); see teams.py
+teams_webhook.txt
